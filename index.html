@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LED TV · Studio v3</title>
+  <style>
+    :root {
+      --bg: #0d0e11;
+      --card: #16181d;
+      --surface: #20232a;
+      --surface-hi: #282c35;
+      --border: rgba(255,255,255,0.08);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #e5a95c;
+      --blue: #2563eb;
+      --ok: #10b981;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg); color: var(--text);
+      display: flex; justify-content: center; align-items: center;
+      min-height: 100vh; margin: 0; padding: 14px;
+    }
+    .panel {
+      background: var(--card); padding: 1.25rem; border-radius: 18px;
+      width: 100%; max-width: 380px;
+      border: 1px solid var(--border);
+      box-shadow: 0 20px 48px rgba(0,0,0,0.55);
+      display: flex; flex-direction: column; gap: 0.9rem;
+    }
+    .header { display: flex; justify-content: space-between; align-items: center; }
+    h2 { margin: 0; font-size: 1rem; font-weight: 600; letter-spacing: 0.03em; }
+    .badge {
+      font-size: 0.7rem; padding: 3px 9px; border-radius: 999px;
+      background: var(--surface); color: var(--muted); font-weight: 600;
+    }
+    .badge.ok { background: rgba(16,185,129,0.16); color: var(--ok); }
+    .badge.sync { background: rgba(229,169,92,0.18); color: var(--accent); }
+    .badge.err { background: rgba(239,68,68,0.16); color: var(--err); }
+    .status-line { font-size: 0.76rem; color: var(--muted); margin-top: -0.5rem; }
+
+    button {
+      padding: 0.62rem 0.8rem; border: 1px solid var(--border);
+      border-radius: 10px; font-size: 0.84rem; font-weight: 600;
+      cursor: pointer; background: var(--surface); color: var(--text);
+      transition: transform 0.08s, opacity 0.15s, background 0.15s;
+    }
+    button:active { transform: scale(0.98); }
+    button:hover:not(:disabled) { background: var(--surface-hi); }
+    button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    .row { display: flex; gap: 0.5rem; }
+    .row > * { flex: 1; }
+    #btnConnect { background: var(--blue); border-color: transparent; color: #fff; flex: 2; }
+    #btnConnect:hover:not(:disabled) { background: #1d4ed8; }
+    #btnDisconnect { color: var(--muted); flex: 1; }
+    #btnOn { background: var(--ok); border-color: transparent; color: #052e22; }
+    #btnOn:hover:not(:disabled) { background: #059669; }
+    #btnOff { background: #262932; color: #e5e7eb; }
+
+    /* Pestañas */
+    .tabs {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+      background: var(--bg); padding: 4px; border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+    .tab-btn {
+      padding: 0.48rem 0.25rem; font-size: 0.76rem; border: none;
+      background: transparent; color: var(--muted); border-radius: 8px;
+    }
+    .tab-btn.active { background: var(--surface-hi); color: var(--text); }
+    .tab-pane { display: none; flex-direction: column; gap: 0.85rem; }
+    .tab-pane.active { display: flex; }
+
+    .block {
+      background: rgba(255,255,255,0.02);
+      border: 1px solid var(--border);
+      border-radius: 12px; padding: 0.8rem;
+      display: flex; flex-direction: column; gap: 0.6rem;
+    }
+    .block-title {
+      font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--muted); display: flex; justify-content: space-between; align-items: center;
+    }
+    label.inline {
+      font-size: 0.8rem; color: #d1d5db;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .hint { font-size: 0.72rem; color: var(--muted); line-height: 1.35; }
+
+    /* Rueda RGB */
+    .wheel-stage { display: flex; flex-direction: column; align-items: center; gap: 0.65rem; }
+    .wheel-wrap {
+      position: relative; width: 204px; height: 204px; border-radius: 50%;
+      box-shadow: 0 10px 24px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.12);
+      user-select: none; -webkit-user-select: none;
+      touch-action: none; cursor: crosshair; transition: opacity 0.2s;
+    }
+    .wheel-wrap.disabled { opacity: 0.35; pointer-events: none; }
+    #colorWheel { width: 100%; height: 100%; display: block; border-radius: 50%; }
+    .wheel-cursor {
+      position: absolute; width: 20px; height: 20px; border-radius: 50%;
+      border: 3px solid #fff;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.75), inset 0 0 2px rgba(0,0,0,0.4);
+      transform: translate(-50%, -50%); pointer-events: none;
+    }
+
+    .color-readout {
+      width: 100%; display: flex; align-items: center; gap: 0.55rem;
+      background: var(--surface); padding: 0.42rem 0.6rem;
+      border-radius: 10px; border: 1px solid var(--border);
+    }
+    .color-preview {
+      width: 26px; height: 26px; border-radius: 7px; flex-shrink: 0;
+      border: 1px solid rgba(255,255,255,0.2);
+    }
+    #hexInput {
+      background: transparent; border: none; color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.85rem; font-weight: 600; width: 76px; outline: none;
+      text-transform: uppercase;
+    }
+    .pwm-readout {
+      margin-left: auto; font-size: 0.7rem; color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      text-align: right;
+    }
+
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+    #kelvinSlider {
+      appearance: none; -webkit-appearance: none; height: 8px; border-radius: 999px;
+      background: linear-gradient(90deg, #ff7e29 0%, #ffd2a1 45%, #fff7ed 72%, #d8e8ff 100%);
+    }
+    #kelvinSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%;
+      background: #fff; border: 2px solid #16181d; box-shadow: 0 1px 4px rgba(0,0,0,0.6);
+    }
+    select {
+      width: 100%; padding: 0.52rem; border-radius: 10px;
+      background: var(--surface); color: var(--text);
+      border: 1px solid var(--border); font-size: 0.82rem;
+    }
+
+    .presets { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.42rem; }
+    .swatch {
+      height: 28px; border-radius: 7px;
+      border: 1px solid rgba(255,255,255,0.18); cursor: pointer;
+    }
+    .swatch.add {
+      background: var(--surface); display: flex; align-items: center;
+      justify-content: center; font-size: 1rem; color: var(--muted);
+    }
+
+    /* Sync */
+    .sync-preview-bar {
+      display: flex; align-items: center; gap: 0.7rem;
+      background: var(--surface); padding: 0.6rem; border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .sync-dot {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: #111; border: 1px solid rgba(255,255,255,0.15);
+      transition: background 0.12s;
+    }
+    #btnSync.active { background: var(--err); border-color: transparent; color: #fff; }
+
+    /* Atardecer y Temporizador */
+    .timer-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
+    .timer-grid button { padding: 0.45rem; font-size: 0.76rem; }
+    .timer-grid button.active { background: var(--accent); color: #111; border-color: transparent; }
+    .progress-track {
+      height: 6px; border-radius: 999px; background: var(--surface); overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #ff9e44, #ef4444);
+      transition: width 0.5s;
+    }
+
+    .toggle-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.79rem; color: #d1d5db; gap: 8px;
+    }
+    .mini-select { width: auto; padding: 0.24rem 0.45rem; font-size: 0.75rem; }
+    .cal-r { accent-color: #ef4444 !important; }
+    .cal-g { accent-color: #22c55e !important; }
+    .cal-b { accent-color: #3b82f6 !important; }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <div class="header">
+      <h2>LED TV · Studio v3</h2>
+      <span id="badge" class="badge">Libre</span>
+    </div>
+    <div id="status" class="status-line">Listo para conectar</div>
+
+    <div class="row">
+      <button id="btnConnect">Conectar AP-...</button>
+      <button id="btnDisconnect" disabled>Soltar</button>
+    </div>
+
+    <div class="row">
+      <button id="btnOn" disabled>Encender</button>
+      <button id="btnOff" disabled>Apagar</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="tabColor">Color</button>
+      <button class="tab-btn" data-tab="tabSync">Sync</button>
+      <button class="tab-btn" data-tab="tabMood">Ambiente</button>
+      <button class="tab-btn" data-tab="tabCal">Calibrar</button>
+    </div>
+
+    <!-- PESTAÑA 1: COLOR + KELVIN -->
+    <div id="tabColor" class="tab-pane active">
+      <div class="wheel-stage">
+        <div class="wheel-wrap disabled" id="wheelWrap">
+          <canvas id="colorWheel"></canvas>
+          <div class="wheel-cursor" id="wheelCursor"></div>
+        </div>
+        <div class="color-readout">
+          <div class="color-preview" id="colorPreview"></div>
+          <input type="text" id="hexInput" value="#FF8C2B" maxlength="7" aria-label="HEX" disabled>
+          <div class="pwm-readout" id="pwmReadout">PWM 0 · 0 · 0</div>
+        </div>
+      </div>
+
+      <div class="block">
+        <label class="inline">
+          <span>Temperatura Kelvin</span>
+          <span id="kelvinLabel">2700 K (Cálido)</span>
+        </label>
+        <input type="range" id="kelvinSlider" min="2000" max="6500" step="50" value="2700" disabled>
+
+        <label class="inline">
+          <span>Brillo</span>
+          <span id="briLabel">60%</span>
+        </label>
+        <input type="range" id="brightness" min="5" max="100" value="60" disabled>
+      </div>
+
+      <div class="presets" id="presetsGrid">
+        <div class="swatch" style="background:#ff6a13" data-color="#ff6a13" title="Ámbar profundo"></div>
+        <div class="swatch" style="background:#ffb36b" data-color="#ffb36b" title="Cálido 2700K"></div>
+        <div class="swatch" style="background:#fff4e6" data-color="#fff4e6" title="Blanco neutro"></div>
+        <div class="swatch" style="background:#2563eb" data-color="#2563eb" title="Cine azul"></div>
+        <div class="swatch" style="background:#9333ea" data-color="#9333ea" title="Violeta"></div>
+        <div class="swatch add" id="btnSaveFav" title="Guardar color actual">+</div>
+      </div>
+      <div class="presets" id="customFavs"></div>
+    </div>
+
+    <!-- PESTAÑA 2: SCREEN SYNC (AMBILIGHT 1 ZONA) -->
+    <div id="tabSync" class="tab-pane">
+      <div class="block">
+        <div class="block-title">
+          <span>Screen Sync · Ambilight</span>
+          <span id="syncFps">Detenido</span>
+        </div>
+        <div class="sync-preview-bar">
+          <div class="sync-dot" id="syncDot"></div>
+          <div>
+            <div style="font-size:0.82rem;font-weight:600;" id="syncColorText">Esperando pantalla</div>
+            <div class="hint">1 zona · Respeta tu calibración y tope de brillo</div>
+          </div>
+        </div>
+        <button id="btnSync" disabled>Compartir pantalla y sincronizar</button>
+      </div>
+
+      <div class="block">
+        <div class="block-title"><span>Ajustes de Captura</span></div>
+        <div class="toggle-row">
+          <span>Modo de color</span>
+          <select id="syncMode" class="mini-select">
+            <option value="vibrant" selected>Vibrante (Cine/Juegos)</option>
+            <option value="average">Promedio natural</option>
+          </select>
+        </div>
+        <label class="inline">
+          <span>Suavizado (evita parpadeo)</span>
+          <span id="smoothLabel">Medio</span>
+        </label>
+        <input type="range" id="syncSmooth" min="10" max="85" value="35">
+
+        <label class="inline">
+          <span>Refuerzo de saturación</span>
+          <span id="satBoostLabel">1.3x</span>
+        </label>
+        <input type="range" id="syncSatBoost" min="10" max="18" value="13">
+      </div>
+      <div class="hint">Consejo: cuando Chrome te pregunte qué compartir, puedes elegir una pestaña (YouTube/Netflix) o la pantalla completa del TV.</div>
+    </div>
+
+    <!-- PESTAÑA 3: ATARDECER + EFECTOS -->
+    <div id="tabMood" class="tab-pane">
+      <div class="block">
+        <div class="block-title">
+          <span>Modo Atardecer / Dormir</span>
+          <span id="timerStatus">Inactivo</span>
+        </div>
+        <label class="toggle-row">
+          <span>Atardecer gradual (ámbar → apagado)</span>
+          <input type="checkbox" id="sunsetMode" checked>
+        </label>
+        <div class="timer-grid">
+          <button class="timer-btn" data-min="10" disabled>10m</button>
+          <button class="timer-btn" data-min="20" disabled>20m</button>
+          <button class="timer-btn" data-min="30" disabled>30m</button>
+          <button class="timer-btn" data-min="0" disabled>Parar</button>
+        </div>
+        <div class="progress-track"><div class="progress-fill" id="sunsetProgress"></div></div>
+        <div class="hint">En modo atardecer la tira baja lentamente hacia rojo cálido y luego apaga y suelta el Bluetooth.</div>
+      </div>
+
+      <div class="block">
+        <div class="block-title"><span>Efectos Nativos del Chip</span></div>
+        <div class="row">
+          <select id="effectSelect" disabled>
+            <option value="">-- Elegir efecto --</option>
+            <option value="37">Transición suave (7 colores)</option>
+            <option value="38">Respiración Rojo</option>
+            <option value="39">Respiración Verde</option>
+            <option value="40">Respiración Azul</option>
+            <option value="41">Respiración Amarillo</option>
+            <option value="42">Respiración Cian</option>
+            <option value="43">Respiración Violeta</option>
+            <option value="44">Respiración Blanco</option>
+            <option value="45">Fade Rojo / Verde</option>
+            <option value="46">Fade Rojo / Azul</option>
+            <option value="47">Fade Verde / Azul</option>
+            <option value="55">Salto 7 colores</option>
+            <option value="56">Salto 3 colores</option>
+          </select>
+          <button id="btnApplyEffect" style="flex:0 0 auto;" disabled>Aplicar</button>
+        </div>
+        <label class="inline">
+          <span>Velocidad</span>
+          <span id="speedLabel">Media</span>
+        </label>
+        <input type="range" id="effectSpeed" min="1" max="31" value="18" disabled>
+      </div>
+    </div>
+
+    <!-- PESTAÑA 4: CALIBRACIÓN DE HARDWARE -->
+    <div id="tabCal" class="tab-pane">
+      <div class="block">
+        <div class="block-title">
+          <span>Balance de Blancos y Gamma</span>
+          <button id="btnTestWhite" style="padding:3px 8px;font-size:0.7rem;" disabled>Blanco de prueba</button>
+        </div>
+
+        <label class="inline">
+          <span>Corrección Gamma (fidelidad)</span>
+          <span id="gammaLabel">2.2</span>
+        </label>
+        <input type="range" id="calGamma" min="1.0" max="2.8" step="0.1" value="2.2">
+
+        <label class="inline"><span>Ganancia Rojo (R)</span><span id="calRLabel">100%</span></label>
+        <input type="range" id="calR" class="cal-r" min="30" max="100" value="100">
+
+        <label class="inline"><span>Ganancia Verde (G)</span><span id="calGLabel">80%</span></label>
+        <input type="range" id="calG" class="cal-g" min="30" max="100" value="80">
+
+        <label class="inline"><span>Ganancia Azul (B)</span><span id="calBLabel">65%</span></label>
+        <input type="range" id="calB" class="cal-b" min="30" max="100" value="65">
+
+        <div class="hint">Pulsa "Blanco de prueba" y ajusta G y B mirando la pared hasta quitar el tinte verdoso o azulado. Luego prueba naranja y morado.</div>
+        <button id="btnResetCal" style="font-size:0.76rem;padding:0.45rem;">Restablecer calibración recomendada</button>
+      </div>
+
+      <div class="block">
+        <div class="block-title"><span>Límites de Hardware</span></div>
+        <label class="toggle-row">
+          <span>Zona fiable en rueda (oculta pasteles lavados)</span>
+          <input type="checkbox" id="gamutLock" checked>
+        </label>
+        <label class="toggle-row">
+          <span>Tope seguro 1A (máx. 70% brillo)</span>
+          <input type="checkbox" id="safeMode1A" checked>
+        </label>
+        <label class="toggle-row">
+          <span>Auto-soltar Bluetooth (30s inactivo)</span>
+          <input type="checkbox" id="autoRelease" checked>
+        </label>
+        <div class="toggle-row">
+          <span>Orden de canales</span>
+          <select id="channelOrder" class="mini-select">
+            <option value="RGB" selected>RGB</option>
+            <option value="GRB">GRB</option>
+            <option value="BRG">BRG</option>
+            <option value="RBG">RBG</option>
+            <option value="GBR">GBR</option>
+            <option value="BGR">BGR</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Elementos ocultos para Screen Sync -->
+  <video id="syncVideo" style="display:none;" muted playsinline></video>
+  <canvas id="syncCanvas" width="32" height="18" style="display:none;"></canvas>
+
+  <script>
+    const SERVICE_UUID = 0xffd5;
+    const CHAR_UUID = 0xffd9;
+    const WHEEL_CSS_SIZE = 204;
+    const WHEEL_RADIUS = WHEEL_CSS_SIZE / 2 - 2;
+    const GAMUT_MIN_SAT = 0.36; // Zona central lavada en RGB sin diodo blanco
+
+    let deviceRef = null;
+    let writeChar = null;
+    let sending = false;
+    let pendingPacket = null;
+    let autoReleaseTimer = null;
+    let lastLiveSend = 0;
+    let currentRgb = [255, 140, 43];
+
+    // Estado Sync
+    let syncStream = null;
+    let syncTimer = null;
+    let smoothRgb = [255, 140, 43];
+    let lastSyncSent = [-1, -1, -1];
+
+    // Estado Atardecer / Temporizador
+    let sleepInterval = null;
+    let sleepStartTime = 0;
+    let sleepDurationMs = 0;
+    let sleepStartBri = 60;
+    let lastSunsetBleTick = 0;
+
+    const $ = id => document.getElementById(id);
+    const badge = $('badge');
+    const statusEl = $('status');
+    const btnConnect = $('btnConnect');
+    const btnDisconnect = $('btnDisconnect');
+    const btnOn = $('btnOn');
+    const btnOff = $('btnOff');
+    const wheelWrap = $('wheelWrap');
+    const wheelCanvas = $('colorWheel');
+    const wheelCursor = $('wheelCursor');
+    const colorPreview = $('colorPreview');
+    const hexInput = $('hexInput');
+    const pwmReadout = $('pwmReadout');
+    const kelvinSlider = $('kelvinSlider');
+    const kelvinLabel = $('kelvinLabel');
+    const brightness = $('brightness');
+    const briLabel = $('briLabel');
+    const customFavsEl = $('customFavs');
+
+    const btnSync = $('btnSync');
+    const syncFps = $('syncFps');
+    const syncDot = $('syncDot');
+    const syncColorText = $('syncColorText');
+    const syncMode = $('syncMode');
+    const syncSmooth = $('syncSmooth');
+    const smoothLabel = $('smoothLabel');
+    const syncSatBoost = $('syncSatBoost');
+    const satBoostLabel = $('satBoostLabel');
+    const syncVideo = $('syncVideo');
+    const syncCanvas = $('syncCanvas');
+    const syncCtx = syncCanvas.getContext('2d', { willReadFrequently: true });
+
+    const sunsetMode = $('sunsetMode');
+    const timerStatus = $('timerStatus');
+    const sunsetProgress = $('sunsetProgress');
+    const effectSelect = $('effectSelect');
+    const btnApplyEffect = $('btnApplyEffect');
+    const effectSpeed = $('effectSpeed');
+    const speedLabel = $('speedLabel');
+
+    const btnTestWhite = $('btnTestWhite');
+    const calGamma = $('calGamma');
+    const gammaLabel = $('gammaLabel');
+    const calR = $('calR');
+    const calG = $('calG');
+    const calB = $('calB');
+    const calRLabel = $('calRLabel');
+    const calGLabel = $('calGLabel');
+    const calBLabel = $('calBLabel');
+    const gamutLock = $('gamutLock');
+    const safeMode1A = $('safeMode1A');
+    const autoRelease = $('autoRelease');
+    const channelOrder = $('channelOrder');
+
+    // --- Pestañas ---
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        $(btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    // --- Matemáticas de Color y Calibración ---
+    function hsvToRgb(h, s, v) {
+      const c = v * s;
+      const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+      const m = v - c;
+      let r = 0, g = 0, b = 0;
+      if (h < 60) { r = c; g = x; }
+      else if (h < 120) { r = x; g = c; }
+      else if (h < 180) { g = c; b = x; }
+      else if (h < 240) { g = x; b = c; }
+      else if (h < 300) { r = x; b = c; }
+      else { r = c; b = x; }
+      return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+    }
+
+    function rgbToHsv(r, g, b) {
+      r /= 255; g /= 255; b /= 255;
+      const max = Math.max(r, g, b), min = Math.min(r, g, b);
+      const d = max - min;
+      let h = 0;
+      if (d !== 0) {
+        if (max === r) h = 60 * (((g - b) / d) % 6);
+        else if (max === g) h = 60 * ((b - r) / d + 2);
+        else h = 60 * ((r - g) / d + 4);
+      }
+      if (h < 0) h += 360;
+      return [h, max === 0 ? 0 : d / max, max];
+    }
+
+    function rgbToHex(r, g, b) {
+      return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('').toUpperCase();
+    }
+
+    function hexToRgb(hex) {
+      const clean = hex.replace('#', '').trim();
+      if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+      return [parseInt(clean.slice(0,2),16), parseInt(clean.slice(2,4),16), parseInt(clean.slice(4,6),16)];
+    }
+
+    function kelvinToRgb(k) {
+      const t = k / 100;
+      let r, g, b;
+      if (t <= 66) {
+        r = 255;
+        g = 99.4708025861 * Math.log(Math.max(1, t)) - 161.1195681661;
+        b = t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+      } else {
+        r = 329.698727446 * Math.pow(t - 60, -0.1332047592);
+        g = 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+        b = 255;
+      }
+      return [
+        Math.min(255, Math.max(0, Math.round(r))),
+        Math.min(255, Math.max(0, Math.round(g))),
+        Math.min(255, Math.max(0, Math.round(b)))
+      ];
+    }
+
+    // Motor de calibración: sRGB perceptual -> PWM real del chip
+    function computeHardwareRgb(r, g, b, briPctOverride = null) {
+      const rawBri = briPctOverride !== null ? briPctOverride : parseInt(brightness.value, 10);
+      const effBri = safeMode1A.checked ? Math.min(rawBri, 70) : rawBri;
+      const scale = effBri / 100;
+      const gamma = parseFloat(calGamma.value);
+      const gR = parseInt(calR.value, 10) / 100;
+      const gG = parseInt(calG.value, 10) / 100;
+      const gB = parseInt(calB.value, 10) / 100;
+
+      const calc = (c, gain) => {
+        if (c <= 0 || scale <= 0) return 0;
+        const toneLinear = Math.pow(c / 255, gamma);
+        const briLinear = Math.pow(scale, 1.45);
+        return Math.min(255, Math.max(0, Math.round(toneLinear * briLinear * gain * 255)));
+      };
+
+      let hr = calc(r, gR);
+      let hg = calc(g, gG);
+      let hb = calc(b, gB);
+
+      if ((r > 0 || g > 0 || b > 0) && scale > 0 && hr === 0 && hg === 0 && hb === 0) {
+        if (r >= g && r >= b) hr = 1;
+        else if (g >= r && g >= b) hg = 1;
+        else hb = 1;
+      }
+      return [hr, hg, hb];
+    }
+
+    // --- Persistencia de Calibración ---
+    function saveCalibration() {
+      const cfg = {
+        gamma: calGamma.value, r: calR.value, g: calG.value, b: calB.value,
+        gamutLock: gamutLock.checked, safeMode1A: safeMode1A.checked,
+        autoRelease: autoRelease.checked, channelOrder: channelOrder.value
+      };
+      try { localStorage.setItem('led_tv_cal_v3', JSON.stringify(cfg)); } catch {}
+    }
+    function loadCalibration() {
+      try {
+        const cfg = JSON.parse(localStorage.getItem('led_tv_cal_v3') || 'null');
+        if (!cfg) return;
+        if (cfg.gamma) calGamma.value = cfg.gamma;
+        if (cfg.r) calR.value = cfg.r;
+        if (cfg.g) calG.value = cfg.g;
+        if (cfg.b) calB.value = cfg.b;
+        if (typeof cfg.gamutLock === 'boolean') gamutLock.checked = cfg.gamutLock;
+        if (typeof cfg.safeMode1A === 'boolean') safeMode1A.checked = cfg.safeMode1A;
+        if (typeof cfg.autoRelease === 'boolean') autoRelease.checked = cfg.autoRelease;
+        if (cfg.channelOrder) channelOrder.value = cfg.channelOrder;
+      } catch {}
+    }
+
+    function updateCalLabels() {
+      gammaLabel.textContent = parseFloat(calGamma.value).toFixed(1);
+      calRLabel.textContent = `${calR.value}%`;
+      calGLabel.textContent = `${calG.value}%`;
+      calBLabel.textContent = `${calB.value}%`;
+    }
+
+    // --- Rueda RGB con Máscara de Zona Fiable ---
+    function drawColorWheel() {
+      const dpr = window.devicePixelRatio || 1;
+      const size = Math.round(WHEEL_CSS_SIZE * dpr);
+      wheelCanvas.width = size;
+      wheelCanvas.height = size;
+
+      const ctx = wheelCanvas.getContext('2d');
+      const img = ctx.createImageData(size, size);
+      const data = img.data;
+      const cx = size / 2;
+      const cy = size / 2;
+      const radius = WHEEL_RADIUS * dpr;
+      const lockCenter = gamutLock.checked;
+      const innerR = radius * GAMUT_MIN_SAT;
+
+      for (let y = 0; y < size; y++) {
+        const dy = y - cy;
+        for (let x = 0; x < size; x++) {
+          const dx = x - cx;
+          const dist = Math.hypot(dx, dy);
+          if (dist <= radius + 1) {
+            const sat = Math.min(1, dist / radius);
+            const hue = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+            let [r, g, b] = hsvToRgb(hue, sat, 1);
+
+            // Si Zona Fiable está activa, oscurece el centro impreciso
+            if (lockCenter && dist < innerR) {
+              r = Math.round(r * 0.16);
+              g = Math.round(g * 0.16);
+              b = Math.round(b * 0.16);
+            } else if (lockCenter && Math.abs(dist - innerR) < 1.3 * dpr) {
+              r = 95; g = 100; b = 112;
+            }
+
+            const alpha = dist <= radius - 1 ? 255 : Math.max(0, Math.round((radius + 1 - dist) * 127.5));
+            const idx = (y * size + x) * 4;
+            data[idx] = r; data[idx+1] = g; data[idx+2] = b; data[idx+3] = alpha;
+          }
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+
+      if (lockCenter) {
+        ctx.fillStyle = 'rgba(209,213,219,0.72)';
+        ctx.font = `600 ${Math.round(9.5 * dpr)}px system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('BLANCOS EN', cx, cy - 6 * dpr);
+        ctx.fillText('KELVIN ↓', cx, cy + 7 * dpr);
+      }
+    }
+
+    function updateColorUI(r, g, b, moveCursor = true) {
+      currentRgb = [r, g, b];
+      const hex = rgbToHex(r, g, b);
+      colorPreview.style.background = hex;
+      wheelCursor.style.background = hex;
+      if (document.activeElement !== hexInput) hexInput.value = hex;
+
+      const [hr, hg, hb] = computeHardwareRgb(r, g, b);
+      pwmReadout.textContent = `PWM ${hr}·${hg}·${hb}`;
+
+      if (moveCursor) {
+        const [h, s] = rgbToHsv(r, g, b);
+        const rad = h * Math.PI / 180;
+        const cx = WHEEL_CSS_SIZE / 2;
+        const cy = WHEEL_CSS_SIZE / 2;
+        wheelCursor.style.left = `${cx + Math.cos(rad) * s * WHEEL_RADIUS}px`;
+        wheelCursor.style.top = `${cy + Math.sin(rad) * s * WHEEL_RADIUS}px`;
+      }
+    }
+
+    function pickFromPointer(clientX, clientY, isFinal = false) {
+      stopScreenSync();
+      const rect = wheelWrap.getBoundingClientRect();
+      const cx = rect.width / 2;
+      const cy = rect.height / 2;
+      const dx = clientX - rect.left - cx;
+      const dy = clientY - rect.top - cy;
+      let dist = Math.min(Math.hypot(dx, dy), WHEEL_RADIUS);
+      if (gamutLock.checked && dist < WHEEL_RADIUS * GAMUT_MIN_SAT) {
+        dist = WHEEL_RADIUS * GAMUT_MIN_SAT;
+      }
+      const angle = Math.atan2(dy, dx);
+      const hue = (angle * 180 / Math.PI + 360) % 360;
+      const sat = dist / WHEEL_RADIUS;
+      const [r, g, b] = hsvToRgb(hue, sat, 1);
+
+      wheelCursor.style.left = `${cx + Math.cos(angle) * dist}px`;
+      wheelCursor.style.top = `${cy + Math.sin(angle) * dist}px`;
+      updateColorUI(r, g, b, false);
+
+      const now = Date.now();
+      if (isFinal || now - lastLiveSend >= 95) {
+        lastLiveSend = now;
+        sendCurrentColor();
+      }
+    }
+
+    let draggingWheel = false;
+    wheelWrap.addEventListener('pointerdown', e => {
+      if (wheelWrap.classList.contains('disabled')) return;
+      draggingWheel = true;
+      wheelWrap.setPointerCapture(e.pointerId);
+      pickFromPointer(e.clientX, e.clientY, true);
+    });
+    wheelWrap.addEventListener('pointermove', e => {
+      if (!draggingWheel) return;
+      pickFromPointer(e.clientX, e.clientY, false);
+    });
+    wheelWrap.addEventListener('pointerup', e => {
+      if (!draggingWheel) return;
+      draggingWheel = false;
+      pickFromPointer(e.clientX, e.clientY, true);
+    });
+    wheelWrap.addEventListener('pointercancel', () => { draggingWheel = false; });
+
+    // --- Bluetooth BLE ---
+    function setStatus(text, state = '') {
+      statusEl.textContent = text;
+      badge.className = 'badge' + (state ? ' ' + state : '');
+      badge.textContent = state === 'ok' ? 'Conectado' : state === 'sync' ? 'Sync' : state === 'err' ? 'Error' : 'Libre';
+    }
+
+    function setControlsEnabled(connected) {
+      const ok = connected || !!deviceRef;
+      btnDisconnect.disabled = !connected;
+      btnOn.disabled = !ok;
+      btnOff.disabled = !ok;
+      hexInput.disabled = !ok;
+      kelvinSlider.disabled = !ok;
+      brightness.disabled = !ok;
+      btnSync.disabled = !ok;
+      effectSelect.disabled = !ok;
+      btnApplyEffect.disabled = !ok;
+      effectSpeed.disabled = !ok;
+      btnTestWhite.disabled = !ok;
+      wheelWrap.classList.toggle('disabled', !ok);
+      document.querySelectorAll('.timer-btn').forEach(b => b.disabled = !ok);
+    }
+
+    function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+    function resetAutoRelease() {
+      clearTimeout(autoReleaseTimer);
+      if (!autoRelease.checked || sleepInterval || syncStream || !deviceRef?.gatt?.connected) return;
+      autoReleaseTimer = setTimeout(() => {
+        if (deviceRef?.gatt?.connected && !sleepInterval && !syncStream) {
+          deviceRef.gatt.disconnect();
+          setStatus('Bluetooth libre (otro equipo puede entrar)');
+        }
+      }, 30000);
+    }
+
+    async function ensureConnected() {
+      if (writeChar && deviceRef?.gatt?.connected) return true;
+      if (!deviceRef) return false;
+      try {
+        setStatus('Reconectando...');
+        const server = await deviceRef.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        writeChar = await service.getCharacteristic(CHAR_UUID);
+        setStatus(`Conectado a ${deviceRef.name}`, syncStream ? 'sync' : 'ok');
+        setControlsEnabled(true);
+        return true;
+      } catch {
+        setStatus('No pudo reconectar · pulsa Conectar', 'err');
+        return false;
+      }
+    }
+
+    async function queueWrite(bytes) {
+      pendingPacket = new Uint8Array(bytes);
+      if (sending) return;
+      sending = true;
+      while (pendingPacket) {
+        const packet = pendingPacket;
+        pendingPacket = null;
+        const ok = await ensureConnected();
+        if (!ok || !writeChar) break;
+        try {
+          if (writeChar.writeValueWithoutResponse) {
+            await writeChar.writeValueWithoutResponse(packet);
+          } else if (writeChar.writeValueWithResponse) {
+            await writeChar.writeValueWithResponse(packet);
+          } else {
+            await writeChar.writeValue(packet);
+          }
+          await sleep(75);
+        } catch (err) {
+          writeChar = null;
+          setStatus(`Error BLE: ${err.message}`, 'err');
+          break;
+        }
+      }
+      sending = false;
+      resetAutoRelease();
+    }
+
+    function mapChannels(r, g, b) {
+      const map = { R: r, G: g, B: b };
+      const ord = channelOrder.value;
+      return [map[ord[0]], map[ord[1]], map[ord[2]]];
+    }
+
+    function updateBriLabel() {
+      const raw = parseInt(brightness.value, 10);
+      const eff = safeMode1A.checked ? Math.min(raw, 70) : raw;
+      briLabel.textContent = (safeMode1A.checked && raw > 70) ? `${eff}% (tope 1A)` : `${eff}%`;
+      return eff;
+    }
+
+    function sendRgbCalibrated(r, g, b, briOverride = null) {
+      const [hr, hg, hb] = computeHardwareRgb(r, g, b, briOverride);
+      pwmReadout.textContent = `PWM ${hr}·${hg}·${hb}`;
+      const [c1, c2, c3] = mapChannels(hr, hg, hb);
+      queueWrite([0x56, c1, c2, c3, 0x00, 0xf0, 0xaa]);
+      return [hr, hg, hb];
+    }
+
+    function sendCurrentColor() {
+      updateBriLabel();
+      sendRgbCalibrated(currentRgb[0], currentRgb[1], currentRgb[2]);
+    }
+
+    // --- Kelvin ---
+    function updateKelvinLabel(k) {
+      const tag = k <= 2400 ? 'Ámbar' : k <= 3200 ? 'Cálido' : k <= 4500 ? 'Neutro' : 'Frío';
+      kelvinLabel.textContent = `${k} K (${tag})`;
+    }
+    function applyKelvin(sendNow = true) {
+      stopScreenSync();
+      const k = parseInt(kelvinSlider.value, 10);
+      updateKelvinLabel(k);
+      const [r, g, b] = kelvinToRgb(k);
+      updateColorUI(r, g, b, true);
+      if (sendNow && deviceRef) sendCurrentColor();
+    }
+
+    // --- Screen Sync (Ambilight 1 zona) ---
+    function updateSyncLabels() {
+      const s = parseInt(syncSmooth.value, 10);
+      smoothLabel.textContent = s < 25 ? 'Rápido' : s < 55 ? 'Medio' : 'Muy suave';
+      satBoostLabel.textContent = `${(parseInt(syncSatBoost.value, 10) / 10).toFixed(1)}x`;
+    }
+
+    function sampleScreenFrame() {
+      if (!syncStream || syncVideo.readyState < 2) return;
+      const w = syncCanvas.width, h = syncCanvas.height;
+      syncCtx.drawImage(syncVideo, 0, 0, w, h);
+      const px = syncCtx.getImageData(0, 0, w, h).data;
+
+      // Ignora 12% arriba y abajo (barras negras de cine / barra de tareas)
+      const yStart = Math.floor(h * 0.12);
+      const yEnd = Math.ceil(h * 0.88);
+      const vibrant = syncMode.value === 'vibrant';
+
+      let sumR = 0, sumG = 0, sumB = 0, totalW = 0;
+      for (let y = yStart; y < yEnd; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const r = px[i], g = px[i+1], b = px[i+2];
+          const max = Math.max(r, g, b), min = Math.min(r, g, b);
+          const val = max / 255;
+          const sat = max === 0 ? 0 : (max - min) / max;
+
+          let weight = 1;
+          if (vibrant) {
+            if (val < 0.08) weight = 0.04;
+            else weight = (sat * sat * 2.2 + 0.12) * Math.min(1, val * 1.4);
+          } else {
+            weight = val < 0.06 ? 0.1 : 1;
+          }
+          sumR += r * weight;
+          sumG += g * weight;
+          sumB += b * weight;
+          totalW += weight;
+        }
+      }
+
+      if (totalW <= 0) return;
+      let tr = sumR / totalW, tg = sumG / totalW, tb = sumB / totalW;
+
+      // Refuerzo de saturación
+      const boost = parseInt(syncSatBoost.value, 10) / 10;
+      if (boost > 1) {
+        const [hue, sat, val] = rgbToHsv(tr, tg, tb);
+        [tr, tg, tb] = hsvToRgb(hue, Math.min(1, sat * boost), val);
+      }
+
+      // Suavizado exponencial
+      const alpha = 1 - (parseInt(syncSmooth.value, 10) / 100);
+      smoothRgb[0] += (tr - smoothRgb[0]) * alpha;
+      smoothRgb[1] += (tg - smoothRgb[1]) * alpha;
+      smoothRgb[2] += (tb - smoothRgb[2]) * alpha;
+
+      const r = Math.round(smoothRgb[0]);
+      const g = Math.round(smoothRgb[1]);
+      const b = Math.round(smoothRgb[2]);
+
+      const hex = rgbToHex(r, g, b);
+      syncDot.style.background = hex;
+      syncColorText.textContent = `${hex} · RGB ${r},${g},${b}`;
+
+      const delta = Math.abs(r - lastSyncSent[0]) + Math.abs(g - lastSyncSent[1]) + Math.abs(b - lastSyncSent[2]);
+      if (delta >= 5 && deviceRef?.gatt?.connected) {
+        lastSyncSent = [r, g, b];
+        sendRgbCalibrated(r, g, b);
+      }
+    }
+
+    async function startScreenSync() {
+      if (!navigator.mediaDevices?.getDisplayMedia) {
+        setStatus('Chrome bloqueó captura en este origen (usa HTTPS o localhost)', 'err');
+        return;
+      }
+      clearSleepTimer();
+      try {
+        syncStream = await navigator.mediaDevices.getDisplayMedia({
+          video: { width: { ideal: 320 }, height: { ideal: 180 }, frameRate: { ideal: 15, max: 15 } },
+          audio: false
+        });
+        syncVideo.srcObject = syncStream;
+        await syncVideo.play();
+        clearTimeout(autoReleaseTimer);
+        await ensureConnected();
+
+        const track = syncStream.getVideoTracks()[0];
+        if (track) track.addEventListener('ended', stopScreenSync);
+
+        btnSync.textContent = 'Detener Screen Sync';
+        btnSync.classList.add('active');
+        syncFps.textContent = 'Activo (~9 FPS)';
+        setStatus('Screen Sync activo', 'sync');
+
+        lastSyncSent = [-1, -1, -1];
+        syncTimer = setInterval(sampleScreenFrame, 115);
+      } catch (err) {
+        stopScreenSync();
+        setStatus('Captura de pantalla cancelada');
+      }
+    }
+
+    function stopScreenSync() {
+      if (syncTimer) { clearInterval(syncTimer); syncTimer = null; }
+      if (syncStream) {
+        syncStream.getTracks().forEach(t => t.stop());
+        syncStream = null;
+      }
+      syncVideo.srcObject = null;
+      btnSync.textContent = 'Compartir pantalla y sincronizar';
+      btnSync.classList.remove('active');
+      syncFps.textContent = 'Detenido';
+      syncColorText.textContent = 'Esperando pantalla';
+      if (deviceRef?.gatt?.connected) {
+        setStatus(`Conectado a ${deviceRef.name}`, 'ok');
+        resetAutoRelease();
+      }
+    }
+
+    // --- Modo Atardecer / Temporizador ---
+    function clearSleepTimer() {
+      clearInterval(sleepInterval);
+      sleepInterval = null;
+      timerStatus.textContent = 'Inactivo';
+      sunsetProgress.style.width = '0%';
+      document.querySelectorAll('.timer-btn').forEach(b => b.classList.remove('active'));
+      resetAutoRelease();
+    }
+
+    function startSleepTimer(minutes, btn) {
+      clearSleepTimer();
+      if (!minutes) return;
+      stopScreenSync();
+      clearTimeout(autoReleaseTimer);
+
+      sleepStartTime = Date.now();
+      sleepDurationMs = minutes * 60000;
+      sleepStartBri = updateBriLabel();
+      lastSunsetBleTick = 0;
+      btn.classList.add('active');
+
+      const tick = async () => {
+        const elapsed = Date.now() - sleepStartTime;
+        const progress = Math.min(1, elapsed / sleepDurationMs);
+        const remSec = Math.max(0, Math.ceil((sleepDurationMs - elapsed) / 1000));
+        const m = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const s = String(remSec % 60).padStart(2, '0');
+        timerStatus.textContent = `${m}:${s}`;
+        sunsetProgress.style.width = `${Math.round(progress * 100)}%`;
+
+        if (sunsetMode.checked && progress < 1 && Date.now() - lastSunsetBleTick >= 8000) {
+          lastSunsetBleTick = Date.now();
+          // Desplaza de 2500K cálido hacia 1100K rojo brasa y baja brillo hasta 5%
+          const k = Math.round(2500 - progress * 1400);
+          const [r, g, b] = kelvinToRgb(Math.max(1100, k));
+          const bri = Math.max(5, Math.round(sleepStartBri * (1 - progress * 0.92)));
+          updateColorUI(r, g, b, true);
+          sendRgbCalibrated(r, g, b, bri);
+        }
+
+        if (remSec <= 0) {
+          clearSleepTimer();
+          await queueWrite([0xcc, 0x24, 0x33]);
+          await sleep(250);
+          if (deviceRef?.gatt?.connected) deviceRef.gatt.disconnect();
+          setStatus('Atardecer finalizado · Bluetooth libre');
+        }
+      };
+
+      tick();
+      sleepInterval = setInterval(tick, 1000);
+    }
+
+    // --- Efectos nativos ---
+    function sendEffect() {
+      const mode = parseInt(effectSelect.value, 10);
+      if (!mode) return;
+      stopScreenSync();
+      const invSpeed = 32 - parseInt(effectSpeed.value, 10);
+      queueWrite([0xbb, mode, invSpeed, 0x44]);
+    }
+    function updateSpeedLabel() {
+      const v = parseInt(effectSpeed.value, 10);
+      speedLabel.textContent = v < 10 ? 'Lenta' : v < 22 ? 'Media' : 'Rápida';
+    }
+
+    // --- Favoritos ---
+    function loadFavs() {
+      try { return JSON.parse(localStorage.getItem('led_tv_favs') || '[]'); } catch { return []; }
+    }
+    function saveFavs(list) {
+      try { localStorage.setItem('led_tv_favs', JSON.stringify(list)); } catch {}
+    }
+    function applyHexColor(hex) {
+      stopScreenSync();
+      const rgb = hexToRgb(hex);
+      if (!rgb) return;
+      updateColorUI(rgb[0], rgb[1], rgb[2], true);
+      if (deviceRef) sendCurrentColor();
+    }
+    function renderFavs() {
+      const favs = loadFavs();
+      customFavsEl.innerHTML = '';
+      favs.forEach((hex, idx) => {
+        const div = document.createElement('div');
+        div.className = 'swatch';
+        div.style.background = hex;
+        div.title = `${hex} (clic derecho para borrar)`;
+        div.addEventListener('click', () => { if (deviceRef) applyHexColor(hex); });
+        div.addEventListener('contextmenu', e => {
+          e.preventDefault();
+          saveFavs(loadFavs().filter((_, i) => i !== idx));
+          renderFavs();
+        });
+        customFavsEl.appendChild(div);
+      });
+    }
+
+    // --- Eventos ---
+    btnConnect.addEventListener('click', async () => {
+      try {
+        setStatus('Buscando controlador...');
+        deviceRef = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: 'AP-' }],
+          optionalServices: [SERVICE_UUID]
+        });
+        deviceRef.addEventListener('gattserverdisconnected', () => {
+          writeChar = null;
+          stopScreenSync();
+          if (!sleepInterval) setStatus('Desconectado (Bluetooth libre)');
+          setControlsEnabled(false);
+        });
+        await ensureConnected();
+        resetAutoRelease();
+      } catch {
+        setStatus('Conexión cancelada o fallida', 'err');
+      }
+    });
+
+    btnDisconnect.addEventListener('click', () => {
+      stopScreenSync();
+      clearSleepTimer();
+      clearTimeout(autoReleaseTimer);
+      if (deviceRef?.gatt?.connected) deviceRef.gatt.disconnect();
+      setStatus('Bluetooth liberado manualmente');
+    });
+
+    btnOn.addEventListener('click', () => queueWrite([0xcc, 0x23, 0x33]));
+    btnOff.addEventListener('click', () => { stopScreenSync(); clearSleepTimer(); queueWrite([0xcc, 0x24, 0x33]); });
+
+    hexInput.addEventListener('change', () => {
+      const rgb = hexToRgb(hexInput.value);
+      if (rgb) applyHexColor(hexInput.value);
+      else hexInput.value = rgbToHex(...currentRgb);
+    });
+
+    kelvinSlider.addEventListener('input', () => {
+      const now = Date.now();
+      applyKelvin(now - lastLiveSend >= 95);
+      if (now - lastLiveSend >= 95) lastLiveSend = now;
+    });
+    kelvinSlider.addEventListener('change', () => applyKelvin(true));
+
+    brightness.addEventListener('input', () => {
+      updateBriLabel();
+      const now = Date.now();
+      if (deviceRef && !syncStream && now - lastLiveSend >= 95) {
+        lastLiveSend = now;
+        sendCurrentColor();
+      }
+    });
+    brightness.addEventListener('change', () => { if (deviceRef && !syncStream) sendCurrentColor(); });
+
+    $('btnSaveFav').addEventListener('click', () => {
+      const hex = rgbToHex(...currentRgb);
+      const favs = loadFavs().filter(c => c !== hex);
+      favs.unshift(hex);
+      saveFavs(favs.slice(0, 6));
+      renderFavs();
+    });
+
+    document.querySelectorAll('#presetsGrid .swatch[data-color]').forEach(el => {
+      el.addEventListener('click', () => { if (deviceRef) applyHexColor(el.dataset.color); });
+    });
+
+    btnSync.addEventListener('click', () => { if (syncStream) stopScreenSync(); else startScreenSync(); });
+    syncSmooth.addEventListener('input', updateSyncLabels);
+    syncSatBoost.addEventListener('input', updateSyncLabels);
+
+    document.querySelectorAll('.timer-btn').forEach(btn => {
+      btn.addEventListener('click', () => startSleepTimer(parseInt(btn.dataset.min, 10), btn));
+    });
+
+    btnApplyEffect.addEventListener('click', sendEffect);
+    effectSpeed.addEventListener('input', updateSpeedLabel);
+    effectSpeed.addEventListener('change', sendEffect);
+
+    // Eventos de calibración (actualizan en vivo y guardan)
+    function onCalChange() {
+      updateCalLabels();
+      saveCalibration();
+      updateColorUI(...currentRgb, false);
+      const now = Date.now();
+      if (deviceRef && !syncStream && now - lastLiveSend >= 95) {
+        lastLiveSend = now;
+        sendCurrentColor();
+      }
+    }
+    [calGamma, calR, calG, calB].forEach(el => {
+      el.addEventListener('input', onCalChange);
+      el.addEventListener('change', () => { saveCalibration(); if (deviceRef && !syncStream) sendCurrentColor(); });
+    });
+
+    btnTestWhite.addEventListener('click', () => {
+      stopScreenSync();
+      updateColorUI(255, 255, 255, true);
+      if (deviceRef) sendCurrentColor();
+    });
+
+    $('btnResetCal').addEventListener('click', () => {
+      calGamma.value = '2.2';
+      calR.value = '100';
+      calG.value = '80';
+      calB.value = '65';
+      onCalChange();
+      if (deviceRef && !syncStream) sendCurrentColor();
+    });
+
+    gamutLock.addEventListener('change', () => { saveCalibration(); drawColorWheel(); });
+    safeMode1A.addEventListener('change', () => { saveCalibration(); updateBriLabel(); if (deviceRef && !syncStream) sendCurrentColor(); });
+    autoRelease.addEventListener('change', () => { saveCalibration(); resetAutoRelease(); });
+    channelOrder.addEventListener('change', () => { saveCalibration(); if (deviceRef && !syncStream) sendCurrentColor(); });
+
+    // Inicialización
+    loadCalibration();
+    updateCalLabels();
+    drawColorWheel();
+    updateColorUI(...currentRgb, true);
+    updateKelvinLabel(parseInt(kelvinSlider.value, 10));
+    updateBriLabel();
+    updateSyncLabels();
+    updateSpeedLabel();
+    renderFavs();
+  </script>
+</body>
+</html>
