@@ -764,6 +764,19 @@
 
     function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
+    function onGattDisconnected() {
+      writeChar = null;
+      stopScreenSync();
+      if (!sleepInterval) setStatus('Desconectado (Bluetooth libre)');
+      setControlsEnabled(false);
+    }
+
+    function attachDisconnectListener(dev) {
+      if (!dev) return;
+      dev.removeEventListener('gattserverdisconnected', onGattDisconnected);
+      dev.addEventListener('gattserverdisconnected', onGattDisconnected);
+    }
+
     function resetAutoRelease() {
       clearTimeout(autoReleaseTimer);
       if (!autoRelease.checked || sleepInterval || syncStream || !deviceRef?.gatt?.connected) return;
@@ -790,6 +803,45 @@
         setStatus('No pudo reconectar · pulsa Conectar', 'err');
         return false;
       }
+    }
+
+    async function tryReconnectSavedDevice() {
+      if (!navigator.bluetooth?.getDevices) return false;
+      try {
+        const guardados = await navigator.bluetooth.getDevices();
+        const previo = guardados.find(d => d.name && d.name.startsWith('AP-'));
+        if (!previo) return false;
+
+        setStatus(`Reconectando a ${previo.name}...`);
+
+        if (previo.watchAdvertisements) {
+          try {
+            const ctrl = new AbortController();
+            const visto = new Promise((res, rej) => {
+              const onAdv = () => { ctrl.abort(); res(); };
+              previo.addEventListener('advertisementreceived', onAdv, { once: true });
+              setTimeout(() => {
+                previo.removeEventListener('advertisementreceived', onAdv);
+                ctrl.abort();
+                rej(new Error('timeout'));
+              }, 3000);
+            });
+            await previo.watchAdvertisements({ signal: ctrl.signal });
+            await visto;
+          } catch {
+            // Si watchAdvertisements no responde o no está habilitado, intenta conexión directa igual
+          }
+        }
+
+        deviceRef = previo;
+        attachDisconnectListener(deviceRef);
+        const ok = await ensureConnected();
+        if (ok) return true;
+      } catch {
+        // Cae al selector normal
+      }
+      deviceRef = null;
+      return false;
     }
 
     async function queueWrite(bytes) {
@@ -1083,17 +1135,29 @@
     // --- Eventos ---
     btnConnect.addEventListener('click', async () => {
       try {
+        // 1. Si ya estaba en memoria en esta sesión, reconecta sin abrir ventana
+        if (deviceRef) {
+          const ok = await ensureConnected();
+          if (ok) {
+            resetAutoRelease();
+            return;
+          }
+        }
+
+        // 2. Intenta recuperar el controlador ya autorizado en Chrome sin abrir ventana
+        const reconnected = await tryReconnectSavedDevice();
+        if (reconnected) {
+          resetAutoRelease();
+          return;
+        }
+
+        // 3. Fallback: abre el selector normal solo la primera vez o si falla
         setStatus('Buscando controlador...');
         deviceRef = await navigator.bluetooth.requestDevice({
           filters: [{ namePrefix: 'AP-' }],
           optionalServices: [SERVICE_UUID]
         });
-        deviceRef.addEventListener('gattserverdisconnected', () => {
-          writeChar = null;
-          stopScreenSync();
-          if (!sleepInterval) setStatus('Desconectado (Bluetooth libre)');
-          setControlsEnabled(false);
-        });
+        attachDisconnectListener(deviceRef);
         await ensureConnected();
         resetAutoRelease();
       } catch {
